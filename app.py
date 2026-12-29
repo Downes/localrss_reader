@@ -1395,6 +1395,7 @@ def api_collection_items(slug: str):
 def api_items():
     limit = int(request.args.get("limit", "1600"))
     offset = int(request.args.get("offset", "0"))
+    exclude_ids = {int(x) for x in request.args.get("exclude_ids", "").split(",") if x.strip().isdigit()}
     db = get_db()
     database, err = resolve_database(db, g.get("identity"), slug=_requested_db_slug())
     if err:
@@ -1476,6 +1477,8 @@ def api_items():
     now = now_ts()
     items = []
     for r in rows:
+        if r["id"] in exclude_ids:
+            continue
         pub = int(r["published"] or now)
         mc = int(r["month_count"] or 0)
         items.append({**_item_dict(r, statuses.get(r["id"])), "_score": post_score(pub, mc, now)})

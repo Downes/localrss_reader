@@ -22,6 +22,7 @@ __pycache__/
 
 # Lock files
 .localrss.lock
+data/.harvester.lock
 
 # Runtime state (which DB file was last selected)
 .localrss_last_db.json
