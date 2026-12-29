@@ -1,6 +1,7 @@
 import asyncio
 import calendar
 import hashlib
+import html
 import re
 import os
 import sys
@@ -1248,7 +1249,16 @@ def _item_dict(r, status) -> dict:
 # -----------------------
 @app.route("/")
 def index():
-    return send_from_directory("static", "index.html")
+    # Fill the login dropdown from this install's own trusted account servers
+    # (RSS_ALLOWED_KVSTORE_URLS, in order); the first entry is the default.
+    with open(os.path.join(app.static_folder, "index.html"),
+              encoding="utf-8") as f:
+        page = f.read()
+    options = "".join(
+        f'<option value="{html.escape(u)}">'
+        f'{html.escape(u.split("://", 1)[-1])}</option>'
+        for u in _allowed_kvstore_urls())
+    return page.replace("<!--KVSTORE_OPTIONS-->", options)
 
 @app.route("/fetch_feed", methods=["GET"])
 def fetch_feed():

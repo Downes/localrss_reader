@@ -528,8 +528,7 @@ button, input, select, textarea {
       <div class="row">
         <label class="label" for="loginKvstoreUrl">Account server</label>
         <select id="loginKvstoreUrl">
-          <option value="https://kvstore.mooc.ca">kvstore.mooc.ca</option>
-          <option value="https://kvstore.downes.ca">kvstore.downes.ca</option>
+          <!--KVSTORE_OPTIONS-->
         </select>
       </div>
       <div class="io-actions">
@@ -717,7 +716,12 @@ const USERNAME_KEY = "localrss_username";
 
 let authToken = localStorage.getItem(TOKEN_KEY);
 let authUsername = localStorage.getItem(USERNAME_KEY);
-let authKvstoreUrl = localStorage.getItem(KVSTORE_URL_KEY) || "https://kvstore.mooc.ca";
+// The server fills #loginKvstoreUrl from RSS_ALLOWED_KVSTORE_URLS (app.py "/"),
+// in order; a saved choice no longer in that list falls back to the first entry.
+const KVSTORE_OPTIONS = [...document.querySelectorAll("#loginKvstoreUrl option")]
+  .map(o => o.value);
+let authKvstoreUrl = localStorage.getItem(KVSTORE_URL_KEY);
+if (!KVSTORE_OPTIONS.includes(authKvstoreUrl)) authKvstoreUrl = KVSTORE_OPTIONS[0] || "";
 
 const loginOverlay = document.querySelector("#loginOverlay");
 const loginUsernameEl = document.querySelector("#loginUsername");
@@ -1095,7 +1099,8 @@ function renderInitial(){
       form.submit();
       document.body.removeChild(form);
     });
-    meta.appendChild(postBtn);
+    // Kludge: the button posts to www.downes.ca, so only that site's owner sees it.
+    if (authUsername === "downes") meta.appendChild(postBtn);
 
     const content = document.createElement("div");
     content.className = "content";

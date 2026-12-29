@@ -129,6 +129,11 @@ All endpoints require a kvstore login **except** `/`, `/static/*`, and `/api/col
   `clist_kvstore_auth.sync.is_admin()` directly, because
   `RSS_ALLOWED_KVSTORE_URLS` is DB-overridable here (not just a static env
   var) — see Admin settings below.
+- The `/` route fills the login form's account-server dropdown (`<!--KVSTORE_OPTIONS-->`
+  in `static/index.html`) from `_allowed_kvstore_urls()`, in order, HTML-escaped; the first
+  entry is the default, and a saved choice no longer listed falls back to it.
+- The ✎ "Send to gRSShopper" button on each item (posts to www.downes.ca's api.cgi) is shown
+  only when the logged-in username is `downes` — a deliberate kludge, 2026-12-29.
 - The admin UI (`static/index.html`) has its own kvstore login form (overlay shown when logged out) and a global `window.fetch` override that attaches the auth headers to any `/api/*` or `/fetch_feed` request and logs out on a 401.
 - Caddy CORS: `localrss.downes.ca`'s own block scopes non-collections routes to origin `https://clist.mooc.ca`; `kvstore.mooc.ca` and `kvstore.downes.ca` both allow origin `https://localrss.downes.ca` (needed for the admin UI's login calls).
 
