@@ -13,12 +13,11 @@ own repo from growing a full RSS-reader-with-storage inside it.
 
 CList can be served three ways (hosted web, local desktop launcher, or raw `file://`), and its
 data can live in two places (browser IndexedDB, or a remote/local service) — six configurations
-in total. See CList's own `docs/deployment-configurations.md` for the full matrix. Today, this app
-only participates in **one** of CList's features across all six: the public, anonymous
-**Collections** API (`/api/collections*`, open CORS) backing `js/public-feeds.js`. CList's
-*personal* feed reading (a logged-in user's own subscriptions, read state, bookmarks) never talks
-to this app at all — it always goes through opml2json (stateless fetch) + browser IndexedDB
-(storage), the same way in all six configurations.
+in total. See CList's own `docs/deployment-configurations.md` for the full matrix. CList's
+feeds go through this app: the public, anonymous **Collections** API (`/api/collections*`,
+open CORS) backing `js/public-feeds.js`, and a logged-in user's own feed reading. opml2json,
+which CList used for stateless feed fetching before, was retired from CList in commit 5dc3dfc
+(2026-11-02).
 
 **Vendored copy for desktop executables.** Separately from the integration work below, CList's
 "CList + LocalRSS" desktop builds bundle a vendored snapshot of `app.py` + `feeds.opml` at
@@ -30,39 +29,38 @@ install. See
 copy has one intentional deviation from this file (`fcntl` import moved/guarded for Windows
 compatibility) — the standalone desktop release now also guards fcntl locally and uses msvcrt on Windows; preserve Linux gunicorn leader election.
 
-**The goal:** make this app CList's personal-feed-harvesting backend too, local-first — run it on
-your own machine (ideal) when you can, fall back to a remote instance (`localrss.mooc.ca` or
-similar) when you can't. Not yet built. What's blocking it, in order:
+**Local-first feed backend — built.** This app is CList's personal-feed backend, local-first:
+CList uses an instance on your own machine when one answers, and falls back to a remote
+instance (`localrss.downes.ca` or similar) when not. Plan and history:
+`/srv/shared/clist-private/localrss-integration-plan.md`. Where it stands, by plan phase:
 
-1. **No CORS handling in `app.py` itself.** Every CORS header this app ever sends comes from the
-   Caddy block in front of the *hosted* instance (`/srv/proxy/Caddyfile`'s `localrss.downes.ca`
-   block). A bare local run — `run_localrss.sh`/`run_localrss.bat`, the Windows tray app, or a
-   plain `docker compose up` with nothing in front of it — answers every request with **zero**
-   `Access-Control-Allow-*` headers. That means no browser page — hosted CList, the desktop
-   launcher, or `file://` — can currently `fetch()` a locally-run instance, in *any* of the six
-   configurations. This is the first thing that needs fixing, e.g. an `after_request` hook that
-   always allows CORS when bound to `127.0.0.1` (not internet-reachable, so no exposure from
-   being permissive there).
-2. **No integration path from CList's side.** `js/rss.js` has no concept of a LocalRSS instance —
-   only `OPML2JSON` (fetch-only, no storage). The natural shape, matching the existing
-   `OPML2JSON` schema pattern (`kvKey`/`instance`, a configurable Service URL with a built-in
-   default): a new account type pointed at a LocalRSS instance URL, using this app's richer
-   `/api/items`, `/api/mark_read`, `/api/toggle_bookmark` routes as the backing store instead of
-   IndexedDB.
-3. **No local-first/remote-fallback logic anywhere.** Probing for a local instance
-   (`http://localhost:8787`), preferring it when reachable, and falling back to a configured
-   remote URL or to IndexedDB otherwise, is new application logic in CList — doesn't exist today.
-4. **Remote-instance CORS would need origin allow-listing for configs 3–6** (the desktop
-   launcher's `127.0.0.1` origin, and `file://`'s `null` origin) the same way kvstore's Caddy
-   config already does for *its* `127.0.0.1` case — see `/srv/proxy/Caddyfile`'s
-   `@options_localhost`/`@cors_localhost` blocks on `kvstore.mooc.ca` as the pattern to copy. The
-   current `localrss.downes.ca` Caddy block only allow-lists `https://clist.mooc.ca` for
-   non-collections routes.
+1. **Local CORS — done (Phase 1).** When a request's `Host` is `localhost` or `127.0.0.1`
+   (`_is_local_host_request()` in `app.py`), `_local_cors_preflight` answers preflights and
+   `_local_cors_headers` echoes the caller's `Origin`, so a bare local run is reachable from
+   hosted CList, the desktop launcher and `file://`. Checking `Host` rather than the bind address
+   also stops a DNS-rebinding page from getting these headers. The hosted instance's CORS still
+   comes from Caddy.
+2. **Global harvest store — done (Phase 2a).** See "Architecture: Global Harvest Store" below.
+3. **CList account type — done (Phase 2).** CList's `LOCALRSS` schema and reader
+   (`js/services/localrss/` in CList) are a thin client over `/api/items?db=<slug>` (paginated
+   with `offset`), `/api/mark_read` (one-way: there is no "mark unread") and
+   `/api/toggle_bookmark`. One account per (instance, database) pair. The old IndexedDB `RSS`
+   reader went with opml2json (CList commit 5dc3dfc, 2026-11-02).
+4. **Local-first, remote fallback — done (Phase 3).** CList probes `http://localhost:8787/api/config`
+   (1.5s timeout; any response, even a 401, counts as up), otherwise uses the account's
+   `serviceUrl`. The choice is cached per account for the session; Feed Options has a
+   Reconnect button to probe again. If neither answers, CList shows an error.
+5. **Remote instance from the desktop launcher or `file://` — partly done (Phase 4).** Under the
+   desktop launcher, CList routes a remote instance through the launcher's generic
+   `/proxy/<base64url-origin>/` relay, so no CORS change is needed (plan option 12; the plan
+   doc still lists it as open). Not handled: a remote instance from `file://` (its `null`
+   origin), which the plan defaults to deferring, as with kvstore's equivalent "case 6".
+6. **Six-configuration verification — not done (Phase 5).** Nobody has yet tested fetch,
+   mark-read and bookmark in each of the 3 serving modes × local/remote instance.
 
-Running this app locally is already fully solved on every major platform — see
-`README_DESKTOP.md` (Windows, system tray + SSH DB sync), `RUNNING_ON_MAC_LINUX.md` (pre-alpha
-shell script), and the `Dockerfile`/`docker-compose.yml` (same image, run anywhere). The gap is
-entirely on the *integration* side (items 1–4 above), not on "can this run locally."
+Running this app locally is solved on every major platform — see the desktop releases
+("Standalone executable releases" below), `RUNNING_ON_MAC_LINUX.md`, and the
+`Dockerfile`/`docker-compose.yml` (same image, run anywhere).
 
 ## Container
 - Name: localrss_reader-localrss-1  Port: 8787
