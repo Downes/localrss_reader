@@ -111,6 +111,11 @@ All endpoints require a kvstore login **except** `/`, `/static/*`, and `/api/col
   and verify the signature — open to any issuer, no allowlist (anyone can run
   their own kvstore and interoperate). The `X-Kvstore-Url` header is no
   longer consulted for a real JWT.
+- Since clist-kvstore-auth 444bdd3 (2026-12-30), key fetches use the library's
+  safe fetcher: https only, public addresses only, no redirects, with size and
+  time limits. A JWT whose `iss` isn't a canonical public https origin is
+  refused. The launcher's bundled copy (`requirements-localrss.txt` in CList)
+  has its own pin.
 - Opaque (pre-migration) tokens carry no `iss` and can't be verified
   locally, so they still fall back to `GET {X-Kvstore-Url}/auth/verify` —
   but that header's value must be one of `_allowed_kvstore_urls()`
